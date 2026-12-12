@@ -1,0 +1,547 @@
+// web-admin/app/dashboard/[uid]/page.tsx
+"use client";
+export type CountStats =
+  {
+    total: number;
+    byLocation: Record<string, number>;
+  }
+
+export type ClassLite = {
+  id: string,
+  name: string,
+}
+import React, { useEffect, useState, useCallback, useMemo, useTransition } from "react";
+import { Shell } from "@/components/layout/shell";
+import Overview from "@/components/dashboard/Overview";
+import ParentsTab from "@/components/dashboard/ParentsTab";
+import ClassesTab from "@/components/dashboard/ClassesTab";
+import SchedulerLabsTab from "@/components/dashboard/SchedulerLabsTab";
+import ChildrenTab from "@/components/dashboard/ChildrenTab";
+import { useAuth } from "@/lib/auth";
+import * as Types from "../../../../shared/types/type";
+import type { Tab, NewClassInput, NewTeacherInput, NewChildInput } from "@/types/forms";
+import swal from "sweetalert2";
+import { fetchTeachers, addTeacher } from "@/services/useTeachersAPI";
+import { fetchClasses } from "@/services/useClassesAPI";
+import { fetchLocationsLite, type LocationLite } from "@/services/useLocationsAPI";
+import {
+  // fetchChildren as fetchChildrenAPI,
+  addChildWithParents,
+  fetchChildren,
+  // updateChild,
+  deleteChild,
+  assignChildToClass,
+  returnChildWithParents,
+  // assignChildToClass,
+  // unassignChildFromClass,
+  // linkParentToChildByEmail,
+  // unlinkParentFromChild,
+  // fetchParentsLiteByIds,
+  // type NewChildInput as APIChildInput,
+} from "@/services/useChildrenAPI";
+import TeachersTab from "@/components/dashboard/TeachersTab";
+import MessagesTab from "@/components/dashboard/MessagesTab";
+import { fetchParents } from "@/services/useParentsAPI";
+import { type CustomParentInput } from "@/components/dashboard/ChildrenTab"
+import { a } from "framer-motion/client";
+
+/* ---------------- utils ---------------- */
+
+function isRecord(x: unknown): x is Record<string, unknown> {
+  return typeof x === "object" && x !== null;
+}
+function toStrArray(x: unknown): string[] {
+  if (typeof x === "string") return x.trim() ? [x.trim()] : [];
+  if (Array.isArray(x))
+    return Array.from(
+      new Set(
+        x
+          .filter((v): v is string => typeof v === "string")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      )
+    );
+  return [];
+}
+
+type AdminScope =
+  | { mode: "select"; daycareId?: string; fixedLocationId?: undefined }
+  | { mode: "fixed"; daycareId?: string; fixedLocationId: string }
+  | { mode: "none"; daycareId?: string; fixedLocationId?: undefined };
+
+function readDaycareId(u: unknown): string | undefined {
+  if (!isRecord(u)) return undefined;
+  const top = u["daycareId"];
+  if (typeof top === "string" && top.trim()) return top.trim();
+  const prof = u["profile"];
+  if (isRecord(prof)) {
+    const p = prof["daycareId"];
+    if (typeof p === "string" && p.trim()) return p.trim();
+  }
+  return undefined;
+}
+function collectLocationIds(u: unknown): string[] {
+  if (!isRecord(u)) return [];
+  const locs = new Set<string>();
+  toStrArray(u["locationId"]).forEach((v) => locs.add(v));
+  toStrArray(u["locationIds"]).forEach((v) => locs.add(v));
+  const prof = u["profile"];
+  if (isRecord(prof)) {
+    toStrArray(prof["locationId"]).forEach((v) => locs.add(v));
+    toStrArray(prof["locationIds"]).forEach((v) => locs.add(v));
+  }
+  return Array.from(locs);
+}
+function getAdminScopeFromUser(u: unknown): AdminScope {
+  const daycareId = readDaycareId(u);
+  const locs = new Set(collectLocationIds(u));
+  if (locs.has("*")) return { mode: "select", daycareId };
+  if (locs.size === 1) return { mode: "fixed", daycareId, fixedLocationId: Array.from(locs)[0] };
+  if (locs.size > 1) return { mode: "select", daycareId };
+  return { mode: "none", daycareId };
+}
+
+function computeStatus(parentIds?: string[], classId?: string): Types.EnrollmentStatus {
+  const hasParent = Array.isArray(parentIds) && parentIds.length > 0;
+  const hasClass = Boolean(classId);
+  if (hasParent && hasClass) return Types.EnrollmentStatus.Active;
+  if (hasParent || hasClass) return Types.EnrollmentStatus.Waitlist;
+  return Types.EnrollmentStatus.New;
+}
+
+function getErrorMessage(e: unknown, fallback: string): string {
+  if (typeof e === "object" && e !== null && "message" in e && typeof (e as { message?: unknown }).message === "string") {
+    return (e as { message: string }).message;
+  }
+  return fallback;
+}
+
+/* ---------------- page ---------------- */
+
+export default function AdminDashboard() {
+  const { signOutUser, currentUser, loading: authLoading } = useAuth();
+  const [activeTab, setActiveTab] = useState<Tab>("overview");
+
+  const [teachers, setTeachers] = useState<Types.Teacher[]>([]);
+  const [classes, setClasses] = useState<Types.Class[]>([]);
+  const [locations, setLocations] = useState<LocationLite[]>([]);
+  const [children, setChildren] = useState<Types.Child[]>([]); // return a List of (object of child and parent1 and parent2)
+  const [parents, setParents] = useState<Types.Parent[]>([]);
+  // const [parentLites, setParentLites] = useState<Array<{ id: string; firstName?: string; lastName?: string; email?: string }>>([]);
+
+  const [initialLoading, setInitialLoading] = useState<boolean>(true);
+  const [updateLoading, setUpdateLoading] = useState<boolean>(false); // Separate state of loading initally vs of actions
+  const [, startTransition] = useTransition();
+  // const [createdChildId, setcreatedChildId] = useState<string | null>(null); /// Initally, chidId is null, To later link with parent
+
+  /* forms */
+  const initialTeacherValue = {
+    firstName: "",
+    lastName: "",
+    email: "",
+    phone: "",
+    address1: "",
+    address2: "",
+    city: "",
+    province: "",
+    country: "",
+    postalcode: "",
+    classIds: [],
+    locationId: "",
+    startDate: "",
+    endDate: undefined,
+  };
+  const [newTeacher, setNewTeacher] = useState<NewTeacherInput>(initialTeacherValue);
+
+  const [newChild, setNewChild] = useState<NewChildInput>({
+    firstName: "",
+    lastName: "",
+    gender: "",
+    birthDate: "",
+    parentId: [],
+    classId: "",
+    locationId: "",
+    notes: "",
+    enrollmentStatus: Types.EnrollmentStatus.New,
+    startDate: "",
+  });
+  // const [newParent, setNewParent] = useState<NewParentInput>({
+  //   firstName: "",
+  //   lastName: "",
+  //   email: "",
+  //   phone: "",
+  //   address1: "",
+  //   address2: "",
+  //   city: "",
+  //   province: "",
+  //   country: "",
+  //   postalcode: "",
+  //   maritalStatus: "",
+  //   relationshipToChild: ""
+  // });
+  const [newClass, setNewClass] = useState<NewClassInput>({
+    name: "",
+    locationId: "",
+    capacity: 0,
+    volume: 0,
+    ageStart: 0,
+    ageEnd: 0,
+    classroom: "",
+  });
+
+  const scope = useMemo<AdminScope>(() => getAdminScopeFromUser(currentUser), [currentUser]);
+
+  /* ---------- initial fetch ---------- */
+
+  const initialFetchAll = useCallback(async () => {
+    setInitialLoading(true);
+    try {
+      const [tchs, clss, locs, childrenWParents, prnts] = await Promise.all([
+        fetchTeachers(),
+        fetchClasses(),
+        fetchLocationsLite(),
+        fetchChildren(),
+        fetchParents(),
+      ]);
+
+      const filteredLocs =
+        scope.mode === "fixed"
+          ? (locs ?? []).filter((l) => l.id === scope.fixedLocationId)
+          : (locs ?? []);
+
+      setTeachers(tchs);
+      setClasses(clss ?? []);
+      setLocations(filteredLocs);
+      setChildren(childrenWParents);
+      setParents(prnts);
+    } catch (e) {
+      console.error(e);
+      await swal.fire({ icon: "error", title: "Failed to load", text: "Could not fetch teachers/classes/locations/children." });
+    } finally {
+      setInitialLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (authLoading || !currentUser) return;
+    initialFetchAll();
+  }, [authLoading, currentUser, initialFetchAll]);
+
+  /* ---------- lightweight background refreshers ---------- */
+
+  // const refetchChildrenLite = useCallback(async () => {
+  //   try {
+  //     // const childrenQuery =
+  //     //   scope.mode === "fixed"
+  //     //     ? { locationId: scope.fixedLocationId }
+  //     //     : scope.daycareId
+  //     //       ? { daycareId: scope.daycareId }
+  //     //       : {};
+  //     const fresh = await fetchChildren();
+
+  //     const parentIds = Array.from(new Set((fresh ?? []).flatMap((c) => (Array.isArray(c.parentId) ? c.parentId : []))));
+  //     // Take only 1 match of parentId in parents list 
+  //     const parentsOfChild = parentIds.map(parentId => parents.filter(parent => parent.docId === parentId)[0]);
+  //     // const lites = await fetchParentsLiteByIds(parentIds);
+  //     setParentLites(parentsOfChild);
+  //   } catch (e) {
+  //     console.error("Background children refresh failed", e);
+  //   }
+  // }, [scope.mode, scope.fixedLocationId, scope.daycareId]);
+
+  const refetchClassesLite = useCallback(async () => {
+    try {
+      const clss = await fetchClasses();
+      setClasses(clss ?? []);
+    } catch (e) {
+      console.error("Background classes refresh failed", e);
+    }
+  }, []);
+
+  /* ---------- helpers ---------- */
+
+  const hasDaycareId = (l: LocationLite): l is LocationLite & { daycareId: string } => typeof (l as { daycareId?: unknown }).daycareId === "string";
+
+  const filteredLocations = useMemo<LocationLite[]>(() => {
+    if (scope.mode === "fixed") return locations.filter((l) => l.id === scope.fixedLocationId);
+    if (scope.mode === "select") {
+      if (scope.daycareId) return locations.filter((l) => hasDaycareId(l) && l.daycareId === scope.daycareId);
+      return locations;
+    }
+    return locations;
+  }, [locations, scope]);
+
+  useEffect(() => {
+    if (scope.mode === "fixed") {
+      setNewClass((p) => ({ ...p, locationId: scope.fixedLocationId }));
+    }
+  }, [scope.mode, scope.fixedLocationId]);
+
+  /* ---------- teachers ---------- */
+
+  const handleAddTeacher = async () => {
+    setUpdateLoading(true);
+    const addedTeacher = await addTeacher(newTeacher);
+    try {
+      const tcs: Types.Teacher[] = await fetchTeachers();
+      setTeachers(tcs);
+      setNewTeacher(initialTeacherValue);
+    } catch (error: any) {
+      // Error alert - loading still shows
+      await swal.fire({
+        icon: "error",
+        title: "Error",
+        text: error.message || "Failed to add teacher"
+      });
+    } finally {
+      setUpdateLoading(false);
+    }
+  };
+
+  /* ---------- children (optimistic) ---------- */
+
+  const handleAddChild = async (parent1: CustomParentInput, parent2: CustomParentInput | null): Promise<returnChildWithParents | null> => {
+    setUpdateLoading(true);
+    const child: NewChildInput = {
+      firstName: newChild.firstName.trim(),
+      lastName: newChild.lastName.trim(),
+      gender: newChild.gender,
+      birthDate: newChild.birthDate,
+      parentId: Array.isArray(newChild.parentId) ? newChild.parentId : [],
+      classId: newChild.classId?.trim() || undefined,
+      locationId: scope.mode === "fixed" ? scope.fixedLocationId : newChild.locationId?.trim(),
+      notes: newChild.notes?.trim() || undefined,
+      enrollmentStatus: newChild.enrollmentStatus,
+      startDate: newChild.startDate,
+    };
+
+    try {
+      const created = await addChildWithParents({ child, parent1, parent2 });
+
+      // Refresh data: child and parents involved;
+      const children = await fetchChildren();
+      const parents = await fetchParents();
+      setChildren(children);
+      setParents(parents);
+
+      return created;
+    } catch (error: any) {
+      console.error(error.message);
+      alert("Failed to create child and parents");
+      return null;
+    } finally {
+      setUpdateLoading(false);
+    }
+  };
+
+
+  const handleDeleteChild = async (id: string): Promise<boolean> => {
+    try {
+      const target = children.find((c) => c.id === id);
+      await deleteChild(id);
+
+      setChildren((prev) => prev.filter((c) => c.id !== id));
+      if (target?.classId) {
+        setClasses((prev) =>
+          prev.map((cls) => (cls.id === target.classId ? { ...cls, volume: Math.max(0, (cls.volume ?? 0) - 1) } : cls))
+        );
+      }
+
+      startTransition(() => {
+        // refetchChildrenLite();
+        refetchClassesLite();
+      });
+
+      return true;
+    } catch (e) {
+      const msg = getErrorMessage(e, "Failed to delete child.");
+      alert(msg);
+      return false;
+    }
+  };
+
+  const onAssignChild = async (childId: string, classId: string) => {
+    try {
+      await assignChildToClass(childId, classId);
+
+      const prevChild = children.find((c) => c.id === childId);
+      const hadParent = (prevChild?.parentId?.length ?? 0) > 0;
+
+      setChildren((prev) =>
+        prev.map((c) =>
+          c.id === childId
+            ? {
+              ...c,
+              classId,
+              enrollmentStatus: hadParent ? Types.EnrollmentStatus.Active : Types.EnrollmentStatus.Waitlist,
+            }
+            : c
+        )
+      );
+
+      setClasses((prev) => prev.map((cls) => (cls.id === classId ? { ...cls, volume: Math.max(0, (cls.volume ?? 0) + 1) } : cls)));
+
+      startTransition(() => {
+        // refetchChildrenLite();
+        refetchClassesLite();
+      });
+
+      return true;
+    } catch (e: unknown) {
+      const msg = getErrorMessage(e, "Failed to assign child. Please try again.");
+      alert(msg);
+      return false;
+    }
+  };
+
+
+
+  /* ---------- classes passthrough ---------- */
+
+  const onClassCreated = (created: Types.Class) => setClasses((prev) => [created, ...prev]);
+  const onClassUpdated = (updated: Types.Class) => setClasses((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+  const onClassDeleted = (id: string) => setClasses((prev) => prev.filter((c) => c.id !== id));
+  const onClassAssigned = async () => {
+    startTransition(() => {
+      refetchClassesLite();
+    });
+  };
+
+
+
+  const computeTeacherCounts = useCallback((countFors: Types.Teacher[] | Types.Child[] | Types.Parent[] | Types.Class[]): CountStats => {
+    const countsByLocation: Record<string, number> = {};
+    let total = 0;
+
+    // Initialize all locations with 0
+    locations.forEach(location => {
+      countsByLocation[location.id] = 0;
+    });
+
+    // Count teachers per location
+    countFors.forEach(countFor => {
+      if (countFor.locationId && countsByLocation[countFor.locationId] !== undefined) {
+        countsByLocation[countFor.locationId]++;
+        total++;
+      }
+    });
+
+    return { total, byLocation: countsByLocation };
+  }, [teachers, children, classes, parents, locations]);
+
+
+  const passingClassesLite: ClassLite[] = useMemo(() => classes.map(cls => ({ id: cls.id, name: cls.name })), [classes]);
+  /* ---------- render ---------- */
+
+  // Add proper authentication handling
+  if (authLoading) {
+    return <div>Loading authentication...</div>;
+  }
+
+  // Protected page
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
+        <div className="bg-white p-8 rounded-xl shadow-md max-w-sm w-full mx-4">
+          <h1 className="text-xl font-semibold text-gray-800 text-center mb-3">Access Denied</h1>
+          <p className="text-gray-600 text-center mb-6">You need to be logged in to view this page.</p>
+          <a
+            href="/login"
+            className="block w-full py-2 px-4 text-center font-semibold rounded-lg transition-all duration-200 mt-6 bg-gray-900 hover:bg-gray-800 text-white cursor-pointer"
+          >
+            Sign In
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+
+    <Shell activeTab={activeTab} onTabChange={setActiveTab}>
+      {/* Loading/Updating status */}
+      {initialLoading && (
+        <div className="bg-blue-50 border border-blue-200 text-blue-700 px-4 py-3 rounded-lg mb-6 text-sm font-medium">
+          Loading data...
+        </div>
+      )}
+
+      {updateLoading && (
+        <div className="bg-blue-50 border border-blue-200 text-blue-700 px-4 py-3 rounded-lg mb-6 text-sm font-medium">
+          ⏳ Updating data...
+        </div>
+      )}
+
+      {activeTab === "overview" && (
+        <Overview
+          teacherCount={computeTeacherCounts(teachers)}
+          childCount={computeTeacherCounts(children)}
+          parentCount={computeTeacherCounts(parents)}
+          classCount={computeTeacherCounts(classes)}
+          locations={filteredLocations}
+        />
+      )}
+
+      {activeTab === "teachers" && (
+        <TeachersTab
+          teachers={teachers}
+          setTeachers={setTeachers}
+          newTeacher={newTeacher}
+          setNewTeacher={setNewTeacher}
+          onAdd={handleAddTeacher}
+          locations={filteredLocations}
+          classesLite={passingClassesLite}
+        />
+      )}
+
+      {activeTab === "classes" && (
+        <ClassesTab
+          classes={classes}
+          teachers={teachers}
+          setClasses={setClasses}
+          setTeachers={setTeachers}
+          locations={filteredLocations}
+          newClass={newClass}
+          setNewClass={setNewClass}
+          onCreated={onClassCreated}
+          onUpdated={onClassUpdated}
+          onDeleted={onClassDeleted}
+          onAssigned={onClassAssigned}
+        />
+      )}
+
+      {activeTab === "children" && (
+        <ChildrenTab
+          children={children}
+          setChildren={setChildren}
+          classes={classes}
+          parents={parents}
+          locations={filteredLocations}
+          newChild={newChild}
+          setNewChild={setNewChild}
+          addChild={handleAddChild}
+          deleteChild={handleDeleteChild}
+          onAssign={onAssignChild}
+        />
+      )}
+
+      {activeTab === "parents" && (
+        <ParentsTab
+          parents={parents}
+          children={children}
+          setParents={setParents}
+          locations={filteredLocations}
+        />
+      )}
+
+
+      {activeTab === "scheduler-labs" &&
+        <SchedulerLabsTab
+          locations={filteredLocations}
+          showClasses={classes}
+        />}
+
+      {/* {activeTab === "messages" && <MessagesTab />} */}
+    </Shell>
+  );
+}
