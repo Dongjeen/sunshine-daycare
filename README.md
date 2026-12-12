@@ -6,13 +6,17 @@ A daycare management platform with three parts: a mobile app for teachers and pa
 > [HuongNguyen0828/sunshine2](https://github.com/HuongNguyen0828/sunshine2), kept here as part of my portfolio.
 > It is not solo work. The full commit history and every contributor are in the original repository.
 
-## My part (Dongjeen Han)
+## What I built (Dongjeen Han)
 
-- About 190 commits and 12 merged pull requests in the original repo.
-- **Teacher mobile screens:** teacher dashboard and daily report entry for each child.
-- **Parent mobile screens:** parent dashboard and the daily report view.
-- **Daily report and entries API:** Express controllers and services the mobile app uses to create and read daily reports and activity entries.
-- **Push notifications:** device registration for push notifications in the mobile app (expo-notifications).
+About 190 commits and 12 merged pull requests in the original repo, mostly on the mobile app and its API:
+
+- **Teacher mobile app:** teacher dashboard, the activity entry form (with photo upload), the daily reports tab and the per-child report screen.
+- **Parent mobile app:** parent dashboard and the reports tab where parents read their child's daily reports.
+- **Shared mobile screens:** sign-in and register screens, and the teacher and parent tab layouts (messages, calendar, more).
+- **Daily report and entries API:** Express controllers and services the mobile app calls to create and read activity entries and daily reports, plus the mobile hooks that call them.
+- **Push notifications:** device registration for push notifications (expo-notifications).
+
+**Architecture:** Expo mobile app (teachers, parents) and Next.js admin dashboard → Express API → Firebase Auth + Firestore.
 
 ## Tech stack
 
@@ -45,4 +49,4 @@ You need your own Firebase project. No keys are included in this repository.
 
 SAIT 팀 프로젝트로 만든 어린이집 관리 앱입니다 (교사·학부모용 Expo 모바일 앱, 관리자용 Next.js 대시보드, Express + Firebase 백엔드).
 원본은 [HuongNguyen0828/sunshine2](https://github.com/HuongNguyen0828/sunshine2)이고, 이 저장소는 키와 개인정보를 뺀 포트폴리오용 사본입니다.
-제가 맡은 부분은 교사·학부모 모바일 화면, 일일 리포트 API, 푸시 알림이며, 원본 저장소에 커밋 약 190개, 병합된 PR 12개가 있습니다.
+제가 맡은 부분은 교사·학부모 모바일 앱(대시보드, 활동 기록, 일일 리포트), 리포트·활동 기록 API, 푸시 알림 등록이며, 원본 저장소에 커밋 약 190개, 병합된 PR 12개가 있습니다.
