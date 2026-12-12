@@ -16,9 +16,6 @@ export const verifyIdToken = async (req: Request, res: Response, next: NextFunct
     (req as any).auth = decoded;
     (req as any).userToken = decoded;
 
-    // debug: see what actually came in
-    console.log("userToken from middleware:", decoded);
-
     next();
   } catch (e) {
     console.log("verifyIdToken failed:", (e as any)?.message || e);

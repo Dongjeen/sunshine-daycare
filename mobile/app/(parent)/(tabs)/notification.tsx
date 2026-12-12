@@ -1,6 +1,4 @@
-import registerNNPushToken from 'native-notify';
 import * as Notifications from 'expo-notifications';
-import * as Permissions from 'expo-permissions';
 import { collection, query, getDocs, orderBy, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Alert } from 'react-native';

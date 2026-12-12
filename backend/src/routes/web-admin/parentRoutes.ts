@@ -12,28 +12,29 @@ import {
   assignParentToChild,
 } from "../../controllers/web-admin/ParentController"
 import { authMiddleware } from "../../middleware/authMiddleware";
+import { requireRole } from "../../middleware/requireRole";
 
 const router = Router();
 
 // Global auth guard for this router
-router.use(authMiddleware);
+router.use(authMiddleware, requireRole(["admin"]));
 
 // Create
-// router.post("/", authMiddleware, addParent);
+// router.post("/", addParent);
 
 // Read (list)
-router.get("/", authMiddleware, getAllParents);
+router.get("/", getAllParents);
 
 // Read (detail)
-router.get("/:id", authMiddleware, getParentById);
+router.get("/:id", getParentById);
 
 // Update
-router.put("/:id", authMiddleware, updateParent);
+router.put("/:id", updateParent);
 
 // Delete
-router.delete("/:id", authMiddleware, deleteParent);
+router.delete("/:id", deleteParent);
 
 // Assign class
-router.post("/:id/assign", authMiddleware, assignParentToChild);
+router.post("/:id/assign", assignParentToChild);
 
 export default router;

@@ -12,28 +12,29 @@ import {
   assignTeacherToClass,
 } from "../../controllers/web-admin/TeacherController";
 import { authMiddleware } from "../../middleware/authMiddleware";
+import { requireRole } from "../../middleware/requireRole";
 
 const router = Router();
 
 // Global auth guard for this router
-router.use(authMiddleware);
+router.use(authMiddleware, requireRole(["admin"]));
 
 // Create
-router.post("/", authMiddleware, addTeacher);
+router.post("/", addTeacher);
 
 // Read (list)
-router.get("/", authMiddleware, getAllTeachers);
+router.get("/", getAllTeachers);
 
 // Read (detail)
-router.get("/:id", authMiddleware, getTeacherById);
+router.get("/:id", getTeacherById);
 
 // Update
-router.put("/:id", authMiddleware, updateTeacher);
+router.put("/:id", updateTeacher);
 
 // Delete
-router.delete("/:id", authMiddleware, deleteTeacher);
+router.delete("/:id", deleteTeacher);
 
 // Assign class
-router.post("/:id/assign", authMiddleware, assignTeacherToClass);
+router.post("/:id/assign", assignTeacherToClass);
 
 export default router;

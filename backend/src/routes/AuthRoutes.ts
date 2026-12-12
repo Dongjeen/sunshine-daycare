@@ -2,6 +2,7 @@
 import {Router } from "express"
 import {checkEmail, verifyRole, getAdmin, getParentOrTeacher } from "../controllers/AuthController"
 import { authMiddleware } from "../middleware/authMiddleware";
+import { rateLimit } from "../middleware/rateLimit";
 
 
 
@@ -11,8 +12,8 @@ const router = Router();
     // Verifies the ID token (from Firebase Auth)
     // Attaches the user info (like UID, email, role) to req.user
 
-router.post("/check-email", checkEmail );
-router.post("/verify-role", verifyRole);
+router.post("/check-email", rateLimit, checkEmail);
+router.post("/verify-role", rateLimit, verifyRole);
 
 // Route to get admin info, protected by middleware
     // 1. adminAuthMiddleware verifies the Firebase ID token and attaches req.user

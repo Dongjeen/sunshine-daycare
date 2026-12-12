@@ -357,7 +357,6 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: 20,
     marginBottom: 20,
-    position: "fixed"
   },
   title: {
     fontSize: 32,

@@ -42,6 +42,12 @@ You need your own Firebase project. No keys are included in this repository.
 - Removed Firebase config files (`google-services.json`), the Android debug keystore, editor files and personal notes.
 - Replaced a real email address in `backend/scripts/add-admin.ts` with a placeholder.
 - Started a fresh git history so that earlier config values are not carried over.
+- Web-admin API routes (teachers, classes, children, parents, locations, schedules, users) now require an admin account, not just any signed-in user.
+- Rate-limited the public sign-up check endpoints, stopped logging decoded ID tokens, and turned off request/response body logging in production.
+- The web-admin design bypass flag now defaults to off and is ignored in production builds.
+- Fixed the mobile TypeScript errors (a leftover practice file, an unused permissions import, a wrong shared-types path, a stale field name) so `npm run typecheck` passes.
+- Removed unused code that called a backend route that does not exist.
+- Completed the `.env` example files and added a CI workflow that builds the backend and web admin and type-checks the mobile app.
 
 ---
 

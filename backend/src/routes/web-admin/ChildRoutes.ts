@@ -1,12 +1,13 @@
 // backend/routes/web-admin/ChildRoutes.ts
 import { Router } from "express";
 import { authMiddleware } from "../../middleware/authMiddleware";
+import { requireRole } from "../../middleware/requireRole";
 import * as C from "../../controllers/web-admin/ChildController";
 
 const r = Router();
 
 // All routes below require authentication
-r.use(authMiddleware);
+r.use(authMiddleware, requireRole(["admin"]));
 
 /** ---------- Child management ---------- **/
 

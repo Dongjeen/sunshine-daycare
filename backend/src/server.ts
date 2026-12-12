@@ -39,8 +39,9 @@ app.use(
 
 app.use(express.json({ limit: "2mb" }));
 
-// request log
+// request log (development only: bodies can hold children's and parents' details)
 app.use((req, res, next) => {
+  if (process.env.NODE_ENV === "production") return next();
   console.log("\n📥 Incoming Request:");
   console.log(`  Method: ${req.method}`);
   console.log(`  URL: ${req.originalUrl}`);

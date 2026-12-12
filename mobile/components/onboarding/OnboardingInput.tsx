@@ -196,7 +196,7 @@ import { Eye, EyeOff } from 'lucide-react-native';
 import { colors } from '@/constants/color';
 
 interface OnboardingInputProps {
-  icon: JSX.Element;
+  icon: React.ReactElement<{ color?: string; size?: number }>;
   placeholder: string;
   text: string;
   setText: (text: string) => void;
